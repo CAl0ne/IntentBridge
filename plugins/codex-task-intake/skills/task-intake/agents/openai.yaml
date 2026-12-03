@@ -1,0 +1,4 @@
+interface:
+  display_name: "需求整理助手"
+  short_description: "按软件工程阶段整理需求、取证、验证和进度，并用简短示例帮助用户学会提问"
+  default_prompt: "使用 $task-intake 按任务复杂度选择流程，先梳理需求和计划，补问关键缺口后继续推进；有帮助时顺带说明一个可复用的提问方法。"

@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>任务进度</title>
+<style>
+:root{font-family:"Helvetica Neue",Helvetica,"Microsoft YaHei",sans-serif;color:#18191d;background:#f7f7f8;--blue:#002fa7;--line:#dedfe3;--muted:#656873}
+*{box-sizing:border-box}body{margin:0}main{max-width:760px;margin:auto;padding:30px 28px 24px}header{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line);padding-bottom:18px;font-size:13px;gap:12px}.brand{font-weight:700;letter-spacing:.06em}.connection{color:var(--muted);display:flex;align-items:center;gap:7px}.dot{width:6px;height:6px;background:var(--blue);border-radius:50%}.offline .dot{background:#656873}h1{font-size:clamp(22px,4vw,32px);font-weight:650;line-height:1.4;letter-spacing:-.03em;margin:28px 0 20px;overflow-wrap:anywhere}.meta{display:flex;gap:14px;align-items:center}.badge{font-size:12px;background:#e8edf9;color:var(--blue);padding:6px 10px;font-weight:600}.badge.waiting,.badge.failed{color:#3f4148;background:#e5e5e9}.meta span:last-child{font-size:12px;color:var(--muted)}.progress-head{display:flex;justify-content:space-between;align-items:baseline;margin-top:28px;margin-bottom:10px;font-size:13px}.count{font-variant-numeric:tabular-nums;font-size:30px;font-weight:600;letter-spacing:-.04em}.count small{font-size:16px;font-weight:400;color:var(--muted);letter-spacing:0}.track{height:9px;display:flex;gap:4px}.segment{flex:1;background:#e0e2e8;position:relative;overflow:hidden}.segment.done{background:var(--blue)}.segment.running{background:#dce4f8}.segment.running:after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,#6382d5,transparent);animation:working 2s infinite;transform:translateX(-100%)}.segment.waiting,.segment.failed{background:#9297a2}.caption{font-size:11px;color:var(--muted);line-height:1.6;margin:10px 0 25px}.current{background:#fff;border:1px solid var(--line);border-left:3px solid var(--blue);padding:20px}.label{font-size:12px;color:var(--muted);margin:0 0 8px}.stage-name{font-size:20px;font-weight:600;margin:0 0 10px}.action{font-size:14px;line-height:1.8;margin:0;white-space:pre-wrap;overflow-wrap:anywhere}.blocker{margin-top:16px;padding-top:16px;border-top:1px solid var(--line)}.blocker p{margin:4px 0 0;font-size:13px;line-height:1.8;white-space:pre-wrap}.stages{list-style:none;padding:0;margin:24px 0}.stages li{display:flex;gap:14px;align-items:center;padding:14px 0;border-bottom:1px solid var(--line)}.index{height:26px;width:26px;border:1px solid var(--line);display:grid;place-items:center;flex-shrink:0;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}.done .index,.running .index{background:var(--blue);color:white;border-color:var(--blue)}.stage-label{font-size:13px;flex:1;overflow-wrap:anywhere}.stage-status{font-size:11px;color:var(--muted);white-space:nowrap}.running .stage-label{font-weight:700;color:var(--blue)}footer{display:flex;gap:10px;justify-content:space-between;align-items:center;color:var(--muted);font-size:11px;line-height:1.7}.warning{padding:12px 0;color:#454851;font-size:12px;line-height:1.7}button{border:1px solid var(--line);background:white;color:var(--blue);font:inherit;padding:6px 10px;cursor:pointer}button:focus-visible{outline:2px solid var(--blue);outline-offset:2px}.hidden{display:none}@keyframes working{to{transform:translateX(100%)}}@media(prefers-reduced-motion:reduce){.segment.running:after{animation:none;transform:none;background:#8ba2dc}}@media(max-width:420px){main{padding:20px 18px}.current{padding:16px}.count{font-size:26px}header{font-size:12px}.stage-name{font-size:18px}footer{align-items:flex-start}}
+</style>
+<main>
+<header><span class="brand">任务进度</span><span class="connection" id="connection"><i class="dot"></i><span id="connectionText">正在连接</span></span></header>
+<h1 id="title">正在读取当前任务</h1>
+<div id="content" class="hidden">
+ <div class="meta"><span class="badge" id="status"></span><span>当前聊天</span></div>
+ <div class="progress-head"><span>阶段进度</span><span class="count"><span id="done">0</span><small> / <span id="total">0</span> 已完成</small></span></div>
+ <div class="track" id="track" role="progressbar" aria-label="已完成阶段" aria-valuemin="0"></div>
+ <p class="caption">按已完成阶段推进，不代表剩余时间。</p>
+ <section class="current" aria-label="当前工作"><p class="label" id="currentLabel">当前阶段</p><h2 class="stage-name" id="stageName"></h2><p class="action" id="action"></p><div id="blockerSection" class="blocker hidden"><span class="label">等待事项 / 卡点</span><p id="blocker"></p></div></section>
+ <ol class="stages" id="stages"></ol>
+</div>
+<p class="warning hidden" id="warning" role="status"></p>
+<footer><span id="updated">尚未收到阶段数据</span><button id="refresh" type="button">刷新</button></footer>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const names={pending:'待开始',running:'进行中',waiting:'等待材料',done:'已完成',failed:'需要处理'};
+let latest=null,busy=false;
+function render(s){
+ $('title').textContent=s.title;$('content').classList.remove('hidden');
+ $('status').textContent=names[s.status];$('status').className='badge '+s.status;
+ const done=s.stages.filter(x=>x.status==='done').length;
+ $('done').textContent=done;$('total').textContent=s.stages.length;
+ $('track').setAttribute('aria-valuemax',s.stages.length);$('track').setAttribute('aria-valuenow',done);$('track').setAttribute('aria-valuetext',`已完成 ${done} / ${s.stages.length} 阶段`);
+ $('track').replaceChildren();$('stages').replaceChildren();
+ s.stages.forEach((x,i)=>{const bar=document.createElement('span');bar.className='segment '+x.status;$('track').append(bar);const row=document.createElement('li');row.className=x.status;const n=document.createElement('span');n.className='index';n.textContent=String(i+1).padStart(2,'0');const label=document.createElement('span');label.className='stage-label';label.textContent=x.name;const status=document.createElement('span');status.className='stage-status';status.textContent=names[x.status];row.append(n,label,status);$('stages').append(row)});
+ const active=s.stages.find(x=>x.status!=='done');$('currentLabel').textContent=active?'当前阶段':'任务结果';$('stageName').textContent=active?active.name:'全部阶段已完成';$('action').textContent=s.action;
+ $('blockerSection').classList.toggle('hidden',!s.blocker);$('blocker').textContent=s.blocker;
+ $('updated').textContent='最近更新 '+new Date(s.updatedAt).toLocaleString('zh-CN',{hour12:false});
+}
+async function refresh(){
+ if(busy)return;busy=true;
+ try{const response=await fetch('state',{cache:'no-store',signal:AbortSignal.timeout(4000)});if(!response.ok)throw Error('unavailable');const s=await response.json();const text=JSON.stringify(s);if(text!==latest){render(s);latest=text;}$('connection').classList.remove('offline');$('connectionText').textContent='已连接';$('warning').classList.add('hidden');}
+ catch(e){$('connection').classList.add('offline');$('connectionText').textContent='连接中断';$('warning').textContent='暂时无法获取新进度，当前保留最后一次状态。请让助手检查进度服务。';$('warning').classList.remove('hidden');}
+ finally{busy=false;}
+}
+$('refresh').addEventListener('click',refresh);refresh();setInterval(refresh,1200);
+</script>
+</html>
