@@ -25,7 +25,7 @@ class DeliveryTests(unittest.TestCase):
         self.revision = self.read(A,'.input.json')['revision']
         self.data = {'inputRevision':self.revision,'title':'导出功能','summary':'导出当前筛选结果',
                      'facts':['导出当前筛选结果'],'acceptance':['导出文件只包含筛选后的记录'],
-                     'question':None,'executionPrompt':'目标：导出当前筛选结果。\n约束：保留 API.ts 和 C:\\项目\\export.py；$(not-a-command) 作为原文。'}
+                     'question':None,'executionPrompt':'## 目标\n导出当前筛选结果。\n## 约束\n保留 API.ts 和 C:\\项目\\export.py；$(not-a-command) 作为原文。'}
 
     def read(self,session,suffix):
         return json.loads((self.root/(session+suffix)).read_text(encoding='utf-8'))
@@ -65,7 +65,7 @@ class DeliveryTests(unittest.TestCase):
         board=self.ready();state.prepare_delivery(self.root,A,board['draftId'])
         state.delivery_receipt(self.root,A,board['draftId'],'uncertain','接口超时')
         for changed in [False,True]:
-            draft=self.ready(executionPrompt='重新排版的同一要求') if changed else board
+            draft=self.ready(executionPrompt='## 目标\n重新排版的同一要求') if changed else board
             with self.assertRaisesRegex(ValueError,'already has a delivery attempt'):
                 state.prepare_delivery(self.root,A,draft['draftId'])
 
@@ -80,7 +80,7 @@ class DeliveryTests(unittest.TestCase):
     def test_receipts_are_monotonic_and_cannot_overwrite_new_delivery(self):
         board=self.ready();state.prepare_delivery(self.root,A,board['draftId'])
         state.delivery_receipt(self.root,A,board['draftId'],'sent')
-        state.delivery_receipt(self.root,A,board['draftId'],'received')
+        state.delivery_receipt(self.root,A,board['draftId'],'received',received_prompt=self.read(A,'.delivery.json')['prompt'])
         with self.assertRaises(ValueError):state.delivery_receipt(self.root,A,board['draftId'],'sent')
         state.capture_input(self.root,A,'改为 CSV')
         self.data['inputRevision']=self.read(A,'.input.json')['revision']
@@ -95,8 +95,19 @@ class DeliveryTests(unittest.TestCase):
         with self.assertRaises(ValueError):state.prepare_delivery(self.root,A,board['draftId'])
         self.assertFalse(lock.exists())
 
+    def test_garbled_received_message_is_not_acknowledged(self):
+        board=self.ready();prepared=state.prepare_delivery(self.root,A,board['draftId'])
+        state.delivery_receipt(self.root,A,board['draftId'],'sent')
+        for body in [None,prepared['prompt'].replace('需求','\ufffd\ufffd'),prepared['prompt']+' changed']:
+            with self.assertRaisesRegex(ValueError,'Received message differs'):
+                state.delivery_receipt(self.root,A,board['draftId'],'received',received_prompt=body)
+            self.assertEqual(self.read(A,'.delivery.json')['status'],'sent')
+        state.delivery_receipt(self.root,A,board['draftId'],'received',received_prompt=prepared['prompt'])
+        self.assertTrue(self.read(A,'.delivery.json')['receiptContentVerified'])
+
     def test_cli_update_prepare_and_receipt(self):
         script=self.root/'desktop_state.py';shutil.copy2(SCRIPT,script)
+        shutil.copy2(SCRIPT.with_name('answer_bridge.py'),self.root/'answer_bridge.py')
         folder=self.root/'progress-data';folder.mkdir()
         shutil.copy2(self.root/(A+'.input.json'),folder/(A+'.input.json'))
         request=self.root/'draft.json';request.write_text(json.dumps(self.data,ensure_ascii=False),encoding='utf-8')

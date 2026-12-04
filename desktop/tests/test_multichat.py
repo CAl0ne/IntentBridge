@@ -40,7 +40,7 @@ class MultiChatTests(unittest.TestCase):
         self.clock+=1000000000;os.utime(path,ns=(self.clock,self.clock))
         incoming=json.loads(path.read_text(encoding='utf-8'))
         return state.update(self.folder,session,{'inputRevision':incoming['revision'],'title':title,
-            'summary':title+'整理','question':None,'executionPrompt':title+'执行要求'})
+            'summary':title+'整理','question':None,'executionPrompt':'## 目标\n'+title+'执行要求'})
 
     def refresh(self):
         self.app.refresh_now();self.app.update()

@@ -32,7 +32,12 @@ def validate(data):
     for s in stages:
         if not isinstance(s, dict) or not isinstance(s.get('status'), str) or s['status'] not in STATUSES or not isinstance(s.get('name'), str) or not s['name'].strip() or len(s['name']) > 100:
             raise ValueError('Each stage needs a name and valid status')
-        clean.append({'name': s['name'], 'status': s['status']})
+        stage = {'name': s['name'], 'status': s['status']}
+        if 'detail' in s:
+            if not isinstance(s['detail'], str) or len(s['detail']) > 1200:
+                raise ValueError('Stage detail must be text of at most 1200 characters')
+            stage['detail'] = s['detail'].strip()
+        clean.append(stage)
     # One current stage; completed stages must form a prefix, so the bar never lies.
     phase = 'done'
     active = 0
@@ -141,6 +146,11 @@ def live_url(runtime, session):
 def update(directory, session, data, desktop=False):
     state = validate(data)
     directory.mkdir(parents=True, exist_ok=True)
+    incoming=directory/(session+'.input.json')
+    if incoming.exists():
+        revision=json.loads(incoming.read_text(encoding='utf-8-sig')).get('revision','')
+        if data.get('inputRevision',revision)!=revision:raise ValueError('New input arrived; progress belongs to an older request')
+        state['inputRevision']=revision
     atomic_write(directory / (session + '.json'), state)
     if desktop:
         return {'status': state['status'], 'completed': sum(s['status']=='done' for s in state['stages']), 'total': len(state['stages']), 'display': 'desktop'}

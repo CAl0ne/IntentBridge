@@ -1,0 +1,8 @@
+**/progress-data/
+**/__pycache__/
+*.pyc
+*.log
+*.backup-*
+.env
+.env.*
+!.env.example

@@ -1,5 +1,6 @@
 """Build the native Qt Quick companion with its Python and Qt runtime."""
 import argparse
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -28,7 +29,9 @@ PyInstaller.__main__.run([
     '--specpath', str(root/'build-cache'), str(root/'qt_app.py'),
 ])
 executable = root/'bin/需求助手/需求助手.exe'
-result = subprocess.run([str(executable), '--self-test'], timeout=30)
-if result.returncode:
+report=root/'build-cache/self-test-result.json'
+report.unlink(missing_ok=True)
+result = subprocess.run([str(executable), '--self-test','--self-test-report',str(report)], timeout=30)
+if result.returncode or not report.exists() or json.loads(report.read_text(encoding='utf-8')).get('status')!='passed':
     raise SystemExit('Native packaged self-test failed: '+str(result.returncode))
 print('PASS: packaged native application and window lifecycle')

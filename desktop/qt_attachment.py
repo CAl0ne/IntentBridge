@@ -30,20 +30,20 @@ class Attachment(QObject):
     def __init__(self,view,backend,api=None,standalone=False,parent=None):
         super().__init__(parent)
         self.view,self.backend=view,backend
+        self.hidden_to_tray=False
         self.api=api or NativeWindows();self.target=None;self.watched=None;self.position=None
         self.drag=None;self.placement_file=backend.folder/'desktop-placement.json'
         try:
             saved=read_state(self.placement_file)
             self.placement=saved if all(isinstance(saved.get(k),(int,float)) and math.isfinite(saved[k]) and abs(saved[k])<100000 for k in ('x','y')) else None
         except (OSError,ValueError):self.placement=None
-        self.dirty=True;self.refreshing=False;self.next_scan=0;self.allocated=backend.opened
+        self.dirty=True;self.refreshing=False;self.next_scan=0
         self.backend.is_attached=not standalone
         self.pump=QTimer(self);self.pump.setTimerType(Qt.PreciseTimer);self.pump.setInterval(8)
         self.pump.timeout.connect(self.consume);self.pump.start()
         self.maintenance=QTimer(self);self.maintenance.setInterval(1000);self.maintenance.timeout.connect(self.refresh);self.maintenance.start()
-        self.release=QTimer(self);self.release.setSingleShot(True);self.release.timeout.connect(self.release_panel)
         self.pointerPressed.connect(self.pointer_pressed,Qt.QueuedConnection)
-        backend.layoutChanged.connect(self.layout_changed)
+        backend.layoutChanged.connect(self.update_click_watch)
         backend.changed.connect(self.update_click_watch)
         backend.attachRequested.connect(self.toggle_attachment)
         backend.moveStarted.connect(self.start_move);backend.moveUpdated.connect(self.move_pointer)
@@ -84,8 +84,9 @@ class Attachment(QObject):
         root=self.view.rootObject()
         if root:
             width=min(self.view.width(),round(root.property('visibleWidth') or self.view.width()))
-            # Only the visible island and its shadow can receive input, not the transparent sides.
-            self.view.setMask(QRegion((self.view.width()-width)//2,0,width,self.view.height()))
+            top=round(root.property('visibleTop'))
+            height=round(root.property('visibleHeight'))
+            self.view.setMask(QRegion((self.view.width()-width)//2,top,width,height))
 
     def mark_dirty(self):self.dirty=True
 
@@ -128,16 +129,6 @@ class Attachment(QObject):
     def consume(self):
         if self.dirty:self.dirty=False;self.refresh()
 
-    def layout_changed(self):
-        self.update_click_watch()
-        if self.backend.opened:
-            self.release.stop();self.allocated=True;self.refresh()
-        elif self.allocated:
-            self.release.start(175 if self.backend.motion else 0)
-
-    def release_panel(self):
-        if not self.backend.opened:self.allocated=False;self.refresh()
-
     def set_notice(self,text):
         if self.backend.notice!=text:self.backend.notice=text;self.backend.changed.emit()
 
@@ -162,15 +153,40 @@ class Attachment(QObject):
         width=min(688,area.width()-24)
         extent=min(430,area.height()-150)
         root=self.view.rootObject();root.setProperty('panelAbove',False);root.setProperty('panelExtent',extent)
-        height=100+(extent+12 if self.allocated else 0)
+        # Keep the native rendering surface stable across clicks. The mask exposes just the visible part.
+        height=100+extent+12
         if not self.view.isVisible() or self.position is None:
             self.view.setGeometry(area.right()-width-12,area.top()+12,width,height)
         else:self.view.resize(width,height)
         self.position=(self.view.x(),self.view.y(),width,height)
         self.view.show()
 
+    def hide_to_tray(self):
+        self.hidden_to_tray=True
+        self.drag=None
+        self.backend.collapse()
+        self.view.hide()
+        self.pump.stop()
+        self.maintenance.stop()
+        self.api.unwatch()
+        self.watched=None
+
+    def restore_from_tray(self):
+        self.hidden_to_tray=False
+        self.next_scan=0
+        self.position=None
+        self.backend.poll()
+        self.pump.start()
+        self.maintenance.start()
+        if self.backend.is_attached:
+            if not self.api.valid(self.target):
+                self.target,_=self.api.discover()
+            if self.target:
+                self.api.activate_host(self.target[0])
+        self.refresh()
+
     def refresh(self):
-        if self.refreshing or self.drag:return
+        if self.hidden_to_tray or self.refreshing or self.drag:return
         self.refreshing=True
         try:
             if not self.backend.is_attached:
@@ -187,7 +203,7 @@ class Attachment(QObject):
             self.set_notice('')
             visible=self.api.available(self.target[0]) and self.api.foreground_matches(self.target[0])
             if visible:
-                geometry,extent,above=layout(*self.api.bounds(self.target[0]),self.view.devicePixelRatio(),self.allocated,placement=self.placement)
+                geometry,extent,above=layout(*self.api.bounds(self.target[0]),self.view.devicePixelRatio(),True,placement=self.placement)
                 root=self.view.rootObject();root.setProperty('panelExtent',extent);root.setProperty('panelAbove',above)
                 self.show_at(geometry,True)
             else:self.show_at(None,False)
@@ -195,4 +211,4 @@ class Attachment(QObject):
         finally:self.refreshing=False
 
     def stop(self):
-        self.pump.stop();self.maintenance.stop();self.release.stop();self.api.unwatch();self.api.unwatch_click()
+        self.pump.stop();self.maintenance.stop();self.api.unwatch();self.api.unwatch_click()

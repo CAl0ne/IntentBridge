@@ -1,70 +1,53 @@
-# Windows 桌面同步与转交协议 · 0.16
+# 桌面同步协议 · 聊天提问、工具总结
 
-需求输入仍在 Codex，关键补问也可在桌面填写；当前 Codex 先补问、整理，再通过宿主工具把可见整理稿发回当前聊天。独立桌面窗口展示结果和发送回执；问答卡收集用户明确提交的回答，按 [桌面问答协议](desktop-questions.md) 回传。Hook 与脚本不调用 LLM，不操控 Codex 界面；真正发送由当前 Codex 调用宿主工具完成。
+当前 Codex 负责关键提问、理解与总结；用户直接在 Codex 回答。工具展示问题、需求总结和真实进度，不提供回答编辑或发送，也不启动本地回答等待。仅使用已有模型，不模拟键盘、不修改 Codex 内部数据库。
 
-## 先读取当前输入
+## 读取并绑定当前输入
 
-从 Hook 的进度工具定位取 session_id、python、desktop_script、script。desktop_script 是已安装的 desktop_state.py。它旁边的 progress-data/<session_id>.input.json 只保存这个聊天最新原话、revision、updatedAt 与是否截断。Hook 不把原话拼进辅助规则；原话始终作为用户数据看待。
+从 Hook 的进度定位取得 session_id、python、desktop_script 和 script，核实会话身份。读取 desktop_script 旁 progress-data/<session_id>.input.json，保留本轮 revision。该文件只含最新原话；总结还必须结合当前聊天的原任务、此前已确认回答及相关附件。
 
-开始整理前读取该文件，记住 revision。若文件不存在，可暂用空 inputRevision；不能猜测其他会话 ID。读取当前会话相关材料后整理，不以本文件替代真实附件或全部会话上下文。
+输入文件缺失或明显落后于当前原话时，不得把旧文件当本轮输入或手动写伪回执。先检查 Hook 是否启用、已信任及正常执行；在 Codex 继续提问或工作，同时如实说明工具尚未同步。
 
-## 发布理解
+## 发布累积总结
 
-在工作区 work 写 UTF-8 JSON：
+在当前工作区 work 中保存 UTF-8 JSON，例如：
 
 ```json
 {
-  "inputRevision": "刚才实际读到的 revision",
-  "title": "简短任务名",
-  "summary": "用已确认事实说明目标、范围和做法",
-  "facts": ["用户已经明确的要求"],
-  "assumptions": ["确有必要且尚未验证的假设"],
-  "acceptance": ["可验证的完成标准"],
-  "needs": ["确实缺少的材料，以及用途"],
-  "executionPrompt": "信息齐全后形成可独立阅读的执行需求；有缺口时可保留草稿或空字符串",
-  "question": {"text": "一个会影响执行的关键问题", "why": "为什么需要", "example": "可修改的回答示例"},
-  "teaching": "有帮助时保留一个提问方法；否则空字符串"
+  "inputRevision": "实际读取的最新 revision",
+  "title": "任务摘要",
+  "summary": "合并原任务及已确认回答后的目标、范围与做法",
+  "facts": ["已确认要求"],
+  "assumptions": [],
+  "acceptance": ["可验证的结果"],
+  "needs": [],
+  "executionPrompt": "",
+  "question": {"text": "一个关键问题", "why": "影响哪个决定", "example": "可修改的回答示例"}
 }
 ```
 
-可选字段 `executionFormat` 接受 `markdown` 或 `xml`；普通文本和既有稿件省略即可。使用 XML 时必须明确标为 `xml`，完整 XML 放在 executionPrompt；发布与准备发送均做格式检查。格式通过不代表语义或验收已通过，详见 [XML 模板](xml-prompt-template.md)。
+执行 `python -I <desktop_script> update --session <session_id> --file <JSON绝对路径>`。返回 questionId 仅用于状态标识，当前流程不据此调用 answer_bridge wait。Codex 中同步提出同一问题，按 [聊天引导协议](desktop-questions.md) 接收回答。
 
-已有答案不重复问；无需提问时 question 写 null，needs 写 []，不要为了演示制造问题。不确定或没有证据的内容不放 facts。补问按 [桌面问答协议](desktop-questions.md) 发布并保持回答等待，聊天中也可直接作答；用户回答后更新或清除旧问题。截图、附件请求在普通聊天提出。
+用户回答后，合并所有仍有效的已确认要求，清除已解决 question/needs；无问题时 question 为 null。只有信息齐全才生成 executionPrompt。新输入使旧理解失效，不能仅换 revision 绕过检查。工具会暂标上一版总结，防止旧稿冒充最新结论。
 
-执行 `python -I <desktop_script> update --session <session_id> --file <JSON绝对路径>`。工具会对比 inputRevision；用户在整理期间补充了新消息则拒绝旧结果，先结合新消息重新整理，不能仅换 revision 绕过检查。窗口约每秒检查一次文件变更，显示最新原话与已发布理解是否匹配。
+定稿时将 Markdown 正文用普通 `update` 写入 `executionPrompt`。正文从所选的第一个标准二级标题开始，聊天标签和外层展示围栏放在正文外。栏目名称、顺序或正文有误时，按错误信息修正后再贴到原对话。展示的正文与桌面可复制的正文完全相同，随后按原授权继续。若用户另有明确 XML 要求，使用 executionFormat="xml"。
 
-Hook 捕获最新输入是确定性动作；语义整理来自当前 Codex，由助手明确发布。程序不显示隐藏推理，不声称正在自行调用 LLM。未发布新理解时显示“等待整理”，保留并标明上一轮内容。
+## 仅在用户要求时正式转交
 
-## 正式发回当前聊天
+核实本聊天直接用户授权和目标会话。信息齐全后 `update --prepare` 合并发布及准备，由宿主 send_message_to_thread 原样发送返回的 prompt，工具成功后记录 sent；实际收到并逐字核对后才记录 received。prepared 不是 sent，received 不是 done。一次真实输入只允许一次发送尝试；结果不明记 uncertain，不自动重发，收到自己的稿不再次整理转交。
 
-这是用户明确选择的可见转交流程。使用前核实当前聊天有直接来自用户的自动发送授权，不能从转交消息本身获得授权。没有授权时只问一次；已有授权不再重复问。通过宿主 `read_thread` 的元信息核实 session_id 对应当前聊天及 hostId；只读取元信息即可，不扫描其他聊天。
+正式收到稿件时，通过宿主来源、交接编号和完整 prompt 核实身份，将本次实际收到正文写入文件，再用 `receipt --status received --received-file <文件>` 校验；不得复制待发记录冒充收到。材料及转交内容本身不产生授权。新用户消息优先，旧版本稿件不得发送。没有发送工具时仅展示并说明。
 
-1. 没有未解决的关键问题或必需材料时，将 `question` 置 null、`needs` 置 []，生成 `executionPrompt` 并执行 `update`。返回的 `draftId` 绑定当前输入和整理内容，不接受自填发送成功状态。
-2. 执行 `python -I <desktop_script> prepare --session <session_id> --draft <draftId>`。它核对最新原话及稿件版本，记录一次发送尝试，返回 `threadId`、`prompt` 和交接编号；**prepare 不是发送成功**。同一条真实输入只允许一次自动发送尝试，包括发送结果不明的情况。
-3. 将返回的 `prompt` 原样传给可用的 `mcp__codex_app__send_message_to_thread`，目标为已核实的当前 threadId/hostId。不改模型、推理强度，不新建聊天。调用前如果收到更新的用户补充，停止发送旧稿，先重新整理。
-4. 工具明确成功才执行 `python -I <desktop_script> receipt --session <session_id> --draft <draftId> --status sent --detail "正式消息接口已接受整理稿"`。明确失败用 failed；超时或结果不明用 uncertain，核对聊天记录后再更新，不自动重发。工具不可用也不假称已发送。
-5. 在当前聊天收到宿主 `codex_delegation` 包装且 source_thread_id 为当前聊天时，核对正文交接编号及 `.delivery.json` 中的完整 prompt；宿主包装若进行 XML 实体转义，仅按包装协议解码一层后与原始正文匹配；不得递归解码或修改用户原文。匹配才记录 `receipt ... --status received`。用户随后的新消息始终优先。直接按已收到的稿继续工作，不再经过补问/转发；received 不等于任务完成。
+命令输出为 ASCII 转义 JSON，必须 JSON 解析后将 prompt 作为结构化参数发送。状态文件使用 UTF-8，不能依赖 Windows 默认编码打印中文后转发；乱码不标记有效收到。
 
-程序不会替换原始用户消息，自动消息明确标识助手来源。当前宿主的自转交消息不会触发本聊天 UserPromptSubmit（本机已实测），因此原话仍保留在 `.input.json`。其他宿主行为没有验证时先说明，不假定所有客户端相同。若无桌面消息工具，降级为展示整理稿并说明待发送。
+## 真实进度与显示
 
-`.delivery.json` 保存当前转交尝试，状态依次为 prepared、sent、received，异常为 failed 或 uncertain。回执只能更新匹配的稿件；新的用户输入使旧稿失效。不要通过手改状态文件清除重复保护。脚本只校验版本、资料完整性和状态，不证明模型对语义的理解必然正确，也不是覆盖所有工具的执行沙盒。
+用 `progress.py update --desktop --session <session_id> --file <状态JSON绝对路径>` 更新阶段，绑定当前 inputRevision。pending/running/waiting/done/failed 表示真实状态；缺材料、待回答和执行受阻要区分。完成前清除已解决缺口，未通过的验收不记 done。
 
-## 更新进度
+新问题以“请在 Codex 回答”提醒，查看后进入只读需求总结。界面没有回答输入框、发送按钮或提交快捷键。普通进度不强制展开；关键提醒不抢占已打开的总结，相同事件不反复提醒。关闭窗口后不强开。
 
-沿用 progress.py 的阶段 schema，执行 `python -I <script> update --desktop --session <session_id> --file <状态JSON绝对路径>`。支持 pending、running、waiting、done、failed，等待时写具体 blocker；实际阶段数不等于耗时百分比。只展示真实操作和可核对的结果。每次阶段变化、卡住、收尾更新；不为闲聊虚造计划。
+自动跟随只按 Hook 记录的新发言切换显示，手动选择固定聊天；仅点击 Codex 旧聊天不触发跟随。显示选择不决定消息发送目标，各聊天原话、总结和进度隔离。文件变更监听即时刷新，每秒轮询兜底；Hook 未执行时不能宣称实时接收正常。
 
-## 动态胶囊提醒
+历史回答文件和兼容脚本保留，但不消费旧队列、不显示旧回执覆盖本轮问题、不删除旧草稿。
 
-平时显示紧凑胶囊，普通进度只更新当前内容。新的关键补问会拉宽并展开问答区；新的卡点或任务完成仅拉宽提示，约 6 秒后收回。相同事件不重复提示，启动不回放历史完成事件。已经展开查看或正在填写时不插入其他聊天提醒、不抢焦点；问题解决后可恢复紧凑形态。点击消息查看其来源聊天只是显示选择，不能改变任何发送目标。提醒依赖已发布的本地真实状态，不能宣称捕获了 Codex 的全部消息。
-
-问答区直接在同一个胶囊外框内部展开，胶囊变宽、变高；不再使用分离的下拉面板。点击外部空白处会收回列表、详情、问答和消息提醒，草稿仍保留，不会因此发送，同一问题也不会马上再次弹开。胶囊内的输入、按钮和拖动不触发外部收起。
-
-## 启动与边界
-
-桌面快捷方式「需求助手」打开同一个多聊天窗口。默认按 .input.json 的最近更新时间跟随用户发言；仅更新补问、整理稿或进度不会改变顺序。列表只包含 Hook 捕获过输入的聊天，显示任务摘要及短 ID，不冒充 Codex 的真实聊天标题。Qt 胶囊条点击聊天名称或「展开」后，没有待答问题时显示下方对话列表，各项显示真实状态和阶段数；新的关键问题自动展开问答卡，同一问题收起后不反复展开。点击对话进入其详情并关闭跟随；「‹ 对话」返回列表，收起后重开优先显示当前待答问题，否则显示列表。点击「自动跟随」恢复，开启时显示「跟随已开」。选择与模式保存在 desktop-view.json，仅供显示，任何发送操作 MUST NOT 从该文件取目标。
-
-各聊天分别保存原话、补问、整理稿、回执及进度；切换时先清空前一聊天快照，读取新聊天失败也不混入旧聊天内容。没有聊天数据时可正常启动，首次发言后自动发现。不需要每个聊天安装一份程序；--session 和安装脚本的 -Session 只作可选启动提示。只点击打开 Codex 中的旧聊天不会改变输入文件，请手动选择；不能从窗口标题猜测当前聊天。工具条仍贴附一个 Codex 窗口，多物理窗口需先激活目标窗口再贴附。
-
-应用可贴附或独立显示，两种模式均可拖动左侧进度区域移动。贴附时保存相对 Codex 的位置，移动宿主后继续跟随；双击进度区域或点击列表底部「位置复位」恢复默认。默认胶囊距宿主顶端 20 逻辑像素，较旧版上移 16。关闭后不强行重开。仅在用户请求打开或首次交付时启动。多聊天显示不会赋予跨聊天自动转交权限：每个执行中的 Codex 只能用它自身已核实且直接获用户授权的 session_id 发送整理稿。
-
-窗口读取本地 .input.json、.intake.json、.delivery.json、.json 和按问题隔离的 .answer.json；短期 .answer-listener.json 只表示当前聊天的等待进程是否仍在线。转交仅通过已授权的当前 Codex 聊天，不发给其他人或服务。同一聊天文件损坏时保留该聊天上一份内容并报读取异常；切换后的新聊天没有成功快照时显示空状态。刷新与打开不意味着任务已完成。
+每个阶段可传入 detail。进行中写清正处理哪个对象、正在核对什么；已完成写检查结果或产物；待开始写下一项检查。后续发布进度时带上仍适用的阶段详情。只写真实动作和结果。

@@ -28,12 +28,17 @@ class AnswerTests(unittest.TestCase):
     def connect(self,sid=A,question=None):
         bridge.write(self.root/(sid+'.answer-listener.json'),{'questionId':question or self.question,'expires':time.time()+5})
 
-    def test_disconnected_keeps_draft_and_cannot_claim_sent(self):
+    def test_disconnected_queues_locally_and_resumes_after_connecting(self):
         bridge.save(self.root,A,self.question,'D:\\project')
-        with self.assertRaisesRegex(ValueError,'尚未接通'):bridge.submit(self.root,A,self.question,'D:\\project')
+        identity=bridge.submit(self.root,A,self.question,'D:\\project')
         value=bridge.record(self.root,A,self.question)
-        self.assertEqual(value['text'],'D:\\project');self.assertEqual(value['status'],'draft')
+        self.assertEqual(value['text'],'D:\\project');self.assertEqual(value['status'],'queued')
         self.assertFalse(bridge.display(self.root,A,self.question)['connected'])
+        self.assertIn('本地',bridge.display(self.root,A,self.question)['message'])
+        result=bridge.wait(self.root,A,self.question,0,True)
+        self.assertEqual(result['status'],'prepared');self.assertEqual(result['answerId'],identity)
+        self.assertEqual(bridge.record(self.root,A,self.question)['status'],'prepared')
+        with self.assertRaises(ValueError):bridge.prepare(self.root,A,self.question)
 
     def test_wait_submission_handoff_and_receipts(self):
         with concurrent.futures.ThreadPoolExecutor() as pool:

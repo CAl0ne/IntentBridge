@@ -2,7 +2,7 @@
 $ErrorActionPreference = 'Stop'
 $sessionGuid = [Guid]::Empty
 if ($Session -and ![Guid]::TryParseExact($Session, 'D', [ref]$sessionGuid)) { throw 'Invalid session UUID' }
-$installDir = Join-Path $env:LOCALAPPDATA 'Programs/TaskIntakeDesktop/0.16.0'
+$installDir = Join-Path $env:LOCALAPPDATA 'Programs/TaskIntakeDesktop/0.17.0'
 New-Item -Path $installDir -ItemType Directory -Force | Out-Null
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'bin/需求助手/需求助手.exe') -Destination (Join-Path $installDir '需求助手.exe') -Force
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'bin/需求助手/_internal') -Destination $installDir -Recurse -Force
@@ -18,6 +18,6 @@ $shortcut = $shell.CreateShortcut($shortcutPath)
 $shortcut.TargetPath = Join-Path $installDir '需求助手.exe'
 $shortcut.WorkingDirectory = $installDir
 $shortcut.IconLocation = (Join-Path $installDir 'intake.ico') + ',0'
-$shortcut.Description = '跟随最近发言的 Codex 聊天，可手动切换查看需求、补问和进度。'
+$shortcut.Description = '随 Codex 主窗口切换聊天，查看需求总结和进度。'
 $shortcut.Save()
 Write-Output ($installDir | ConvertTo-Json)

@@ -22,6 +22,7 @@ class NativeWindows:
         signatures={
             'GetWindowThreadProcessId':([wt.HWND,ctypes.POINTER(wt.DWORD)],wt.DWORD),
             'GetForegroundWindow':([],wt.HWND),'GetAncestor':([wt.HWND,wt.UINT],wt.HWND),
+            'SetForegroundWindow':([wt.HWND],wt.BOOL),
             'GetWindow':([wt.HWND,wt.UINT],wt.HWND),'GetWindowRect':([wt.HWND,ctypes.POINTER(wt.RECT)],wt.BOOL),
             'IsWindow':([wt.HWND],wt.BOOL),'IsWindowVisible':([wt.HWND],wt.BOOL),'IsIconic':([wt.HWND],wt.BOOL),
             'GetClassNameW':([wt.HWND,wt.LPWSTR,ctypes.c_int],ctypes.c_int),
@@ -35,6 +36,7 @@ class NativeWindows:
         self.k.OpenProcess.argtypes=[wt.DWORD,wt.BOOL,wt.DWORD];self.k.OpenProcess.restype=wt.HANDLE
         self.k.QueryFullProcessImageNameW.argtypes=[wt.HANDLE,wt.DWORD,wt.LPWSTR,ctypes.POINTER(wt.DWORD)]
         self.k.CloseHandle.argtypes=[wt.HANDLE]
+        self.k.GetProcessTimes.argtypes=[wt.HANDLE]+[ctypes.POINTER(wt.FILETIME)]*4
         self.callback_type=ctypes.WINFUNCTYPE(wt.BOOL,wt.HWND,wt.LPARAM)
         self.u.EnumWindows.argtypes=[self.callback_type,wt.LPARAM]
         self.dwm.DwmGetWindowAttribute.argtypes=[wt.HWND,wt.DWORD,ctypes.c_void_p,wt.DWORD]
@@ -122,9 +124,25 @@ class NativeWindows:
             if is_codex_executable(paths[pid]):candidates.append((hwnd,pid))
             return True
         self.u.EnumWindows(self.callback_type(visit),0)
+        self.window_pids = {pid for _,pid in candidates}
         foreground=self.u.GetForegroundWindow()
         chosen=next((c for c in candidates if c[0]==foreground),None)
         return chosen or (candidates[0] if len(candidates)==1 else None),len(candidates)
+
+    def route_process(self):
+        target, _ = self.discover()
+        pid = target[1] if target else next(iter(self.window_pids), None) if len(self.window_pids) == 1 else None
+        handle = self.k.OpenProcess(0x1000, False, pid) if pid else None
+        if not handle:
+            return None
+        try:
+            timestamps = [wt.FILETIME() for _ in range(4)]
+            if self.k.GetProcessTimes(handle, *(ctypes.byref(t) for t in timestamps)):
+                created = timestamps[0]
+                ticks = (created.dwHighDateTime << 32) | created.dwLowDateTime
+                return pid, ticks / 10000000 - 11644473600
+        finally:
+            self.k.CloseHandle(handle)
 
     def valid(self,target):
         return bool(target and self.u.IsWindow(target[0]) and self.pid(target[0])==target[1])
@@ -137,6 +155,11 @@ class NativeWindows:
     def foreground_matches(self,hwnd):
         foreground=self.u.GetForegroundWindow()
         return bool(foreground and (self.u.GetAncestor(foreground,3)==hwnd or self.pid(foreground)==os.getpid()))
+
+    def activate_host(self,hwnd):
+        if self.u.IsIconic(hwnd):
+            self.u.ShowWindow(hwnd,9)  # SW_RESTORE
+        self.u.SetForegroundWindow(hwnd)
 
     def bounds(self,hwnd):
         rect=wt.RECT()

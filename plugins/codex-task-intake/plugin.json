@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "codex-task-intake",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "description": "按 AI 软件工程阶段整理需求、取证、进度、验证和交付，并帮助用户逐渐学会清晰提问。",
   "extensions": {
     "com.openai": {

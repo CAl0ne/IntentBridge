@@ -1,5 +1,7 @@
 # Desktop runtime notices
 
+The Windows Setup distribution additionally includes the official Python 3.13.17 x64 embeddable runtime for Hooks, separate from the desktop runtime. Its license is installed at `runtime/LICENSE.txt`. Upstream: https://www.python.org/downloads/release/python-31317/ . The installer/uninstaller is built with Inno Setup 7.1.1; its license is included in `source/installer/licenses/Inno-Setup-LICENSE.txt` (upstream: https://github.com/jrsoftware/issrc/tree/is-7_1_1).
+
 This native distribution includes Python 3.10.11, PySide6/Shiboken6 and Qt 6.8.3, plus the PyInstaller 6.22.3 bootloader. Qt libraries are dynamically linked and stored as replaceable DLLs in `_internal`; this program does not restrict replacing those libraries or debugging modifications to them. The application source and build instructions are included alongside the binary distribution.
 
 - Python: licenses/Python-3.10.11.txt.
